@@ -37,17 +37,19 @@ export async function initFirebase(): Promise<InitReport> {
 
   // App Check is required by Firebase AI Logic. Debug tokens are accepted for judging.
   let appCheck: InitReport['appCheck'] = 'off';
-  if (APPCHECK_DEBUG) {
+  // Debug tokens only on localhost — never let a public deployment bypass reCAPTCHA.
+  const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (APPCHECK_DEBUG && isLocal) {
     (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
       APPCHECK_DEBUG_TOKEN ?? true;
     appCheck = 'debug-token';
   }
-  if (RECAPTCHA_SITE_KEY || APPCHECK_DEBUG) {
+  if (RECAPTCHA_SITE_KEY || appCheck === 'debug-token') {
     initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY || 'debug-mode'),
       isTokenAutoRefreshEnabled: true,
     });
-    if (!APPCHECK_DEBUG) appCheck = 'recaptcha-enterprise';
+    if (appCheck !== 'debug-token') appCheck = 'recaptcha-enterprise';
   } else {
     console.warn('[BinIt] App Check not configured — Firebase AI Logic calls will be rejected if enforcement is on.');
   }
