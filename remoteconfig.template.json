@@ -1,0 +1,46 @@
+{
+  "parameters": {
+    "repair_escalation_confidence": {
+      "defaultValue": {
+        "value": "0.65"
+      },
+      "description": "Below this on-device confidence, repair questions escalate to the cloud model.",
+      "valueType": "NUMBER"
+    },
+    "cloud_model": {
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      },
+      "description": "Cloud model for quick tasks when on-device is unavailable.",
+      "valueType": "STRING"
+    },
+    "cloud_deep_model": {
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      },
+      "description": "Cloud model for detailed repair guides and meal plans.",
+      "valueType": "STRING"
+    },
+    "co2_per_kg_json": {
+      "defaultValue": {
+        "value": "{\"food\":2.5,\"object\":10,\"unknown\":3,\"diverted\":0.3}"
+      },
+      "description": "kg CO2e avoided per kg kept out of the bin.",
+      "valueType": "JSON"
+    },
+    "default_region": {
+      "defaultValue": {
+        "value": "generic"
+      },
+      "description": "Default disposal-rules region.",
+      "valueType": "STRING"
+    },
+    "disposal_rules_json": {
+      "defaultValue": {
+        "value": "{}"
+      },
+      "description": "Extra or overridden regional disposal rules: {\"REGION\": \"rules text\"}. Merged over built-in rules.",
+      "valueType": "JSON"
+    }
+  }
+}
