@@ -4,7 +4,7 @@
 
 Built on **Firebase AI Logic hybrid inference**. Quick, private checks run **on-device with Gemini Nano in Chrome**. Heavy jobs go to **Gemini in the cloud**. If on-device isn't available, everything falls back to the cloud automatically.
 
-> License: Apache 2.0 · Platform: Web (Chrome), installable PWA
+> **Live:** https://before-you-bin-it-3073-ec181.web.app · License: Apache 2.0 · Platform: Web (Chrome), installable PWA
 
 ---
 
@@ -27,6 +27,8 @@ Before You Bin It moves the question earlier, to whether the thing can still be 
 | 🥫 **Meal plan** | Multi-day plan that uses everything on the use-soon shelf, most urgent first | ☁️ cloud first |
 | ♻️ **Bin it right** | Best end-of-life stream (donate > recycle/compost > e-waste/hazardous > landfill) using **local rules served from Remote Config** (India SWM 2016, US, UK, generic) | 🔒 on-device first |
 | 📊 **Impact** | kg diverted, CO₂e avoided, $ saved, diversion rate, plus **how many AI calls ran on-device vs cloud** | stored in Firestore |
+
+**The experience:** a live camera viewfinder with a scanning laser, an animated route showing whether Gemini Nano (device) or Gemini (cloud) is thinking, verdict stamps (EAT IT / FIX IT), confetti when you rescue something, a use-soon shelf with freshness rings, and an impact screen with levels, achievements, a diversion ring and real-world equivalents (km not driven, phone charges, meals). A header meter counts on-device vs cloud calls live.
 
 Every AI result shows a badge, **🔒 On-device · 420 ms** or **☁️ Cloud · 1.3 s**, so you can see where it ran.
 
@@ -87,7 +89,7 @@ npm install
 npm run dev
 ```
 
-With no Firebase config the app runs in **demo mode**: canned AI answers (labelled `DEMO`) and local storage. Use this to explore the UI.
+With no Firebase config the app runs in **demo mode**: canned AI answers (labelled `DEMO`) and local storage. Use this to explore the UI. If you already have a `.env`, run `npm run dev:demo` to force demo mode.
 
 ### 2. Real mode with Firebase
 

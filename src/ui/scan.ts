@@ -1,4 +1,4 @@
-import { AIUnavailableError, isLocalOnly, type CallMeta } from '../ai/hybrid';
+import { AIUnavailableError, isLocalOnly, resolveMode, type CallMeta, type Route } from '../ai/hybrid';
 import {
   disposal,
   foodRescue,
@@ -15,7 +15,9 @@ import {
 import { settings } from '../firebase';
 import { addLedger, addShelf, estimateImpact, type Outcome } from '../store';
 import { $, badge, el, esc, kg, list, prepareImage, toast, usd } from './dom';
+import { attach, cameraOn, cameraSupported, capture, flipCamera, startCamera, stopCamera } from './camera';
 import { renderEngine } from './engine';
+import { centerOf, confetti } from './fx';
 
 const SAMPLES = [
   { label: '🥬 Wilting spinach', note: 'wilting spinach, bought 6 days ago' },
@@ -40,36 +42,82 @@ export function regionCode(): string {
 export function renderScan(view: HTMLElement) {
   view.innerHTML = `
     <section class="hero">
-      <h1>Before you bin it…</h1>
-      <p>Snap anything you're about to throw away. We'll help you <b>eat it</b>, <b>fix it</b>, or <b>bin it right</b>.</p>
+      <div class="orbit" aria-hidden="true"><b>🗑️</b><span>🍌</span><span>🔌</span><span>👖</span><span>🥬</span><span>🔋</span><span>🎒</span></div>
+      <div class="eyebrow">The last stop before the bin</div>
+      <h1>Don't bin it.<br/><span class="grad">Rescue it.</span></h1>
+      <p>Point your camera at anything you're about to throw away. AI on your device tells you how to eat it, fix it, or bin it right.</p>
+      <div class="steps-strip"><span><b>01</b> snap</span><span><b>02</b> Nano thinks on-device</span><span><b>03</b> eat · fix · bin right</span></div>
     </section>
 
     <section class="card capture">
-      <label class="shot ${state.img ? 'has-img' : ''}" for="photo">
-        ${state.img ? `<img src="${state.img.url}" alt="Your photo" />` : `<span class="shot-ico">📷</span><span>Take or choose a photo</span>`}
-      </label>
-      <input id="photo" type="file" accept="image/*" capture="environment" hidden />
-      <label class="lbl" for="note">Anything we should know? <span class="muted">(optional, or describe it instead of a photo)</span></label>
-      <textarea id="note" rows="2" placeholder="e.g. “bought 5 days ago”, “sparks near the plug”">${esc(state.note)}</textarea>
-      <div class="row">
-        <button id="go" class="btn primary" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Checking…' : 'Can this still be used?'}</button>
-        ${state.img || state.note ? `<button id="clear" class="btn ghost">Clear</button>` : ''}
+      ${viewfinder()}
+      <input id="photo" type="file" accept="image/*" hidden />
+      <label class="lbl" for="note">Anything we should know? <span class="muted small">(optional, or just describe it)</span></label>
+      <textarea id="note" rows="2" placeholder="“bought 5 days ago”, “sparks near the plug”, “zip keeps splitting”">${esc(state.note)}</textarea>
+      <div class="row wrap">
+        <button id="go" class="btn primary go" ${state.busy ? 'disabled' : ''}>${state.busy ? 'Checking…' : '⚡ Can this still be used?'}</button>
+        ${state.img || state.note ? `<button id="clear" class="btn ghost">Start over</button>` : ''}
       </div>
-      <div class="samples"><span class="muted">Try one:</span>
+      <div class="samples"><span class="muted">or try</span>
         ${SAMPLES.map((s, i) => `<button class="chip" data-sample="${i}">${s.label}</button>`).join('')}
       </div>
     </section>
 
     <div id="results" aria-live="polite"></div>
     <div id="engine-slot"></div>
+    <p class="foot">Hybrid AI by Firebase AI Logic · Gemini Nano on-device, Gemini in the cloud · <a href="https://github.com/VinaySharma0718/before-you-bin-it" target="_blank" rel="noopener">source</a></p>
   `;
 
-  renderEngine($('#engine-slot', view));
+  void renderEngine($('#engine-slot', view));
 
-  $<HTMLInputElement>('#photo', view).addEventListener('change', async (e) => {
+  const video = view.querySelector<HTMLVideoElement>('video');
+  if (video) attach(video);
+
+  const photo = $<HTMLInputElement>('#photo', view);
+  photo.addEventListener('change', async (e) => {
     const f = (e.target as HTMLInputElement).files?.[0];
     if (!f) return;
+    stopCamera();
     state.img = await prepareImage(f);
+    renderScan(view);
+  });
+  view.querySelectorAll('[data-upload]').forEach((b) => b.addEventListener('click', () => photo.click()));
+  $('[data-cam]', view)?.addEventListener('click', async () => {
+    try {
+      await startCamera();
+      state.img = undefined;
+      renderScan(view);
+    } catch {
+      toast('Camera blocked — upload a photo instead.');
+      photo.click();
+    }
+  });
+  $('[data-flip]', view)?.addEventListener('click', async () => {
+    await flipCamera();
+    renderScan(view);
+  });
+  $('[data-close]', view)?.addEventListener('click', () => {
+    stopCamera();
+    renderScan(view);
+  });
+  $('[data-shutter]', view)?.addEventListener('click', () => {
+    if (!video) return;
+    state.img = capture(video);
+    stopCamera();
+    renderScan(view);
+    $('.viewfinder', view).append(el('<div class="flashframe"></div>'));
+    void run(view);
+  });
+  $('[data-retake]', view)?.addEventListener('click', async () => {
+    state.img = undefined;
+    results(view).innerHTML = '';
+    if (cameraSupported()) {
+      try {
+        await startCamera();
+      } catch {
+        /* fall through to empty state */
+      }
+    }
     renderScan(view);
   });
   $<HTMLTextAreaElement>('#note', view).addEventListener('input', (e) => (state.note = (e.target as HTMLTextAreaElement).value));
@@ -80,13 +128,47 @@ export function renderScan(view: HTMLElement) {
   });
   view.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach((b) =>
     b.addEventListener('click', () => {
+      stopCamera();
       state.img = undefined;
       state.note = SAMPLES[+b.dataset.sample!].note;
       renderScan(view);
       void run(view);
     }),
   );
-  $('#go', view).addEventListener('click', () => void run(view));
+  $('#go', view).addEventListener('click', () => {
+    const v = view.querySelector<HTMLVideoElement>('video');
+    if (v && cameraOn()) {
+      state.img = capture(v);
+      stopCamera();
+      renderScan(view);
+    }
+    void run(view);
+  });
+}
+
+function viewfinder(): string {
+  const corners = `<span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+    <div class="laser"></div><div class="scan-label">ANALYZING</div>`;
+  if (state.img)
+    return `<div class="viewfinder frozen">${corners}<img src="${state.img.url}" alt="Your photo" />
+      <button class="icon-btn retake" data-retake title="Retake" aria-label="Retake photo">↺</button></div>`;
+  if (cameraOn())
+    return `<div class="viewfinder live">${corners}<video playsinline muted autoplay></video>
+      <div class="vf-controls">
+        <button class="icon-btn" data-upload title="Upload" aria-label="Upload a photo">🖼️</button>
+        <button class="shutter" data-shutter aria-label="Take photo and check"></button>
+        <button class="icon-btn" data-flip title="Flip camera" aria-label="Flip camera">🔄</button>
+      </div>
+      <button class="icon-btn retake" data-close title="Close camera" aria-label="Close camera">✕</button></div>`;
+  return `<div class="viewfinder">${corners}
+    <div class="vf-empty">
+      <div class="big">Point. Shoot. <span class="grad">Rescue.</span></div>
+      <div class="muted small">Food going off? Something broken? Not sure which bin?</div>
+      <div class="row wrap">
+        ${cameraSupported() ? `<button class="btn primary" data-cam>📷 Open camera</button>` : ''}
+        <button class="btn" data-upload>🖼️ Upload photo</button>
+      </div>
+    </div></div>`;
 }
 
 // ---------- the flow ----------
@@ -95,11 +177,25 @@ function results(view: HTMLElement) {
   return $('#results', view);
 }
 
-function loading(view: HTMLElement, text: string) {
-  const c = el(`<section class="card loading"><div class="spinner"></div><p>${esc(text)}</p></section>`);
+function loading(view: HTMLElement, text: string, route: Route = 'local-first') {
+  const mode = resolveMode(route);
+  const local = mode !== 'prefer_in_cloud';
+  const c = el(`<section class="card loading">
+    <div class="route ${local ? 'to-chip' : 'to-cloud'}">
+      <span class="node chip ${local ? 'active' : ''}">🔒 Nano<small>on-device</small></span>
+      <span class="wire"><i class="pkt"></i><span class="brain">🧠</span></span>
+      <span class="node cloudn ${local ? '' : 'active'}">☁️ Gemini<small>cloud</small></span>
+    </div>
+    <p>${esc(text)} <span class="mono small">${local ? (mode === 'only_on_device' ? 'on-device only' : 'on-device first') : 'cloud first'}</span></p>
+    <div class="skeleton"></div><div class="skeleton w60"></div>
+  </section>`);
   results(view).append(c);
   c.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   return c;
+}
+
+function scanning(view: HTMLElement, on: boolean) {
+  view.querySelector('.viewfinder')?.classList.toggle('scanning', on);
 }
 
 function fail(view: HTMLElement, card: HTMLElement, e: unknown) {
@@ -107,10 +203,11 @@ function fail(view: HTMLElement, card: HTMLElement, e: unknown) {
   const msg = e instanceof AIUnavailableError ? e.message : `Something went wrong: ${(e as Error).message ?? e}`;
   card.replaceWith(el(`<section class="card error"><b>Couldn't finish that.</b><p>${esc(msg)}</p></section>`));
   state.busy = false;
+  scanning(view, false);
   const go = $<HTMLButtonElement>('#go', view);
   if (go) {
     go.disabled = false;
-    go.textContent = 'Try again';
+    go.textContent = '↻ Try again';
   }
 }
 
@@ -128,10 +225,12 @@ async function run(view: HTMLElement) {
   const img = state.img ? { mimeType: state.img.mimeType, base64: state.img.base64 } : undefined;
   const note = state.note.trim();
 
-  let card = loading(view, 'Looking at it…');
+  scanning(view, true);
+  let card = loading(view, 'Identifying it…');
   try {
     const { data: t, meta } = await triage(note, img);
-    card.replaceWith(triageCard(t, meta));
+    scanning(view, false);
+    card.replaceWith(triageCard(t, meta, state.img?.url));
 
     if (t.category === 'food') {
       card = loading(view, 'Checking if it is still good to eat…');
@@ -167,7 +266,7 @@ async function run(view: HTMLElement) {
   }
   state.busy = false;
   go.disabled = false;
-  go.textContent = 'Check again';
+  go.textContent = '⚡ Check again';
 }
 
 /** Hybrid routing decision: when does a repair question deserve the bigger cloud model? */
@@ -181,7 +280,7 @@ function escalationReason(q: RepairQuick): string | null {
 
 async function runDeep(view: HTMLElement, t: Triage, q: RepairQuick, note: string, img: Img | undefined, reason: string) {
   results(view).append(el(`<section class="card note escalate">⬆️ <b>Escalating to cloud.</b> ${esc(reason)}</section>`));
-  const card = loading(view, 'Writing a detailed repair guide…');
+  const card = loading(view, 'Writing a detailed repair guide…', 'cloud-first');
   try {
     const d = await repairDeep(t, q, note, img);
     card.replaceWith(deepCard(view, t, d.data, d.meta));
@@ -202,16 +301,21 @@ async function runDisposal(view: HTMLElement, t: Triage) {
 
 // ---------- cards ----------
 
-function triageCard(t: Triage, m: CallMeta) {
-  const icon = t.category === 'food' ? '🍽️' : t.category === 'object' ? '🔧' : '❓';
-  return el(`<section class="card triage">
+function triageCard(t: Triage, m: CallMeta, thumb?: string) {
+  const [stamp, cls, glow] =
+    t.category === 'food' ? ['Eat it', 'food', 'glow-food'] : t.category === 'object' ? ['Fix it', 'fix', 'glow-fix'] : ['Hmm?', 'bin', 'glow-bin'];
+  return el(`<section class="card triage ${glow}">
+    <span class="stamp ${cls}">${stamp}</span>
     <div class="card-head"><span class="kicker">Identified</span>${badge(m)}</div>
-    <h2>${icon} ${esc(t.item)}</h2>
-    <p>${esc(t.condition)}</p>
+    ${thumb ? `<img class="thumb" src="${thumb}" alt="" />` : ''}
+    <h2>${esc(t.item)}</h2>
+    <p class="muted">${esc(t.condition)}</p>
     <div class="facts">
-      <span>~${kg(t.estimatedWeightKg)}</span><span>new ≈ ${usd(t.estimatedReplacementCostUsd)}</span>
-      <span>confidence ${Math.round(t.confidence * 100)}%</span>
+      <span>⚖️ ~${kg(t.estimatedWeightKg)}</span><span>🏷️ new ≈ ${usd(t.estimatedReplacementCostUsd)}</span>
+      ${t.materials.slice(0, 3).map((x) => `<span>${esc(x)}</span>`).join('')}
     </div>
+    <div class="conf" title="Model confidence ${Math.round(t.confidence * 100)}%"><i style="width:${Math.round(t.confidence * 100)}%"></i></div>
+    <div class="small muted mono" style="margin-top:4px">confidence ${Math.round(t.confidence * 100)}%</div>
   </section>`);
 }
 
@@ -224,7 +328,7 @@ const VERDICT: Record<FoodRescue['verdict'], [string, string]> = {
 
 function foodCard(view: HTMLElement, t: Triage, r: FoodRescue, m: CallMeta) {
   const [label, tone] = VERDICT[r.verdict] ?? VERDICT.use_soon;
-  const c = el(`<section class="card food">
+  const c = el(`<section class="card food glow-food">
     <div class="card-head"><span class="verdict ${tone}">${label}</span>${badge(m)}</div>
     <p class="muted">⚠️ ${esc(r.safetyNote)}</p>
     ${
@@ -260,7 +364,7 @@ function foodCard(view: HTMLElement, t: Triage, r: FoodRescue, m: CallMeta) {
 }
 
 function repairCard(view: HTMLElement, t: Triage, q: RepairQuick, m: CallMeta, note: string, img?: Img) {
-  const c = el(`<section class="card repair">
+  const c = el(`<section class="card repair glow-fix">
     <div class="card-head"><span class="verdict ${q.fixable ? (q.worthFixing ? 'good' : 'ok') : 'bad'}">${
       q.fixable ? (q.worthFixing ? `Fixable · ${q.difficulty}` : 'Fixable, but marginal') : 'Not repairable at home'
     }</span>${badge(m)}</div>
@@ -291,7 +395,7 @@ function repairCard(view: HTMLElement, t: Triage, q: RepairQuick, m: CallMeta, n
 }
 
 function deepCard(view: HTMLElement, t: Triage, d: RepairDeep, m: CallMeta) {
-  const c = el(`<section class="card deep">
+  const c = el(`<section class="card deep glow-cloud">
     <div class="card-head"><span class="kicker">Detailed repair guide</span>${badge(m)}</div>
     <p><b>Diagnosis:</b> ${esc(d.diagnosis)}</p>
     ${d.safetyWarnings.length ? `<div class="warnbox">⚠️ ${list(d.safetyWarnings)}</div>` : ''}
@@ -332,7 +436,7 @@ const STREAM: Record<Disposal['stream'], { label: string; icon: string; outcome:
 function disposalCard(view: HTMLElement, t: Triage, d: Disposal, m: CallMeta) {
   const s = STREAM[d.stream] ?? STREAM.landfill;
   const regions = Object.keys(settings.disposalRules);
-  const c = el(`<section class="card dispose">
+  const c = el(`<section class="card dispose glow-bin">
     <div class="card-head"><span class="verdict ${d.stream === 'landfill' ? 'bad' : 'ok'}">${s.icon} ${s.label}</span>${badge(m)}</div>
     <p>${esc(d.why)}</p>
     <div class="two"><div><h4>Prep</h4>${list(d.prep)}</div><div><h4>Where</h4>${list(d.instructions)}</div></div>
@@ -358,10 +462,15 @@ function disposalCard(view: HTMLElement, t: Triage, d: Disposal, m: CallMeta) {
 async function log(t: Triage, outcome: Outcome, fixCostUsd = 0) {
   const imp = estimateImpact(t.category, outcome, t.estimatedWeightKg, t.estimatedReplacementCostUsd, fixCostUsd);
   await addLedger({ createdAt: Date.now(), item: t.item, category: t.category, outcome, ...imp });
+  if (outcome !== 'landfill') confetti(lastClick);
   if (imp.co2Kg > 0) toast(`+${kg(imp.weightKg)} kept out of the bin · ${imp.co2Kg.toFixed(1)} kg CO₂e avoided`);
 }
 
+let lastClick: { x: number; y: number } | undefined;
+document.addEventListener('pointerdown', (e) => (lastClick = { x: e.clientX, y: e.clientY }), true);
+
 function done(card: HTMLElement, msg: string) {
+  lastClick ??= centerOf(card);
   card.querySelectorAll('button, select').forEach((b) => ((b as HTMLButtonElement).disabled = true));
   if (msg) card.append(el(`<p class="done">✅ ${esc(msg)}</p>`));
 }

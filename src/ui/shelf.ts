@@ -2,9 +2,10 @@ import { AIUnavailableError } from '../ai/hybrid';
 import { mealPlan } from '../ai/tasks';
 import { addLedger, addShelf, daysLeft, estimateImpact, listShelf, removeShelf, type ShelfItem } from '../store';
 import { $, badge, el, esc, kg, toast } from './dom';
+import { confetti } from './fx';
 
 export async function renderShelf(view: HTMLElement) {
-  view.innerHTML = `<section class="hero"><h1>Use-soon shelf</h1><p>Food you've saved, most urgent first. Eat these before you buy more.</p></section>
+  view.innerHTML = `<section class="hero"><div class="eyebrow">Eat me first</div><h1>Use-soon <span class="grad">shelf</span></h1><p>Food you saved from the bin, most urgent first. Eat these before you buy more.</p></section>
     <div id="shelf"><section class="card loading"><div class="spinner"></div></section></div>`;
   const items = await listShelf();
   const box = $('#shelf', view);
@@ -14,7 +15,7 @@ export async function renderShelf(view: HTMLElement) {
       ${
         items.length
           ? `<ul class="shelf">${items.map(row).join('')}</ul>`
-          : `<p class="muted">Nothing here yet. When you scan food that's still good, tap <b>Save to use-soon shelf</b>.</p>`
+          : `<div class="empty"><span class="em">🥫</span><p class="muted">Nothing here yet. Scan food that's still good and tap <b>Save to use-soon shelf</b>, or add something below.</p></div>`
       }
       <form id="add" class="row wrap add">
         <input name="item" placeholder="Add an item, e.g. half a cabbage" required />
@@ -24,7 +25,7 @@ export async function renderShelf(view: HTMLElement) {
     </section>
     ${
       items.length >= 2
-        ? `<button id="plan" class="btn primary wide">Plan meals to use all of these ☁️</button>`
+        ? `<button id="plan" class="btn primary wide">✨ Plan meals that use all of these · cloud</button>`
         : ''
     }
     <div id="plan-out"></div>`;
@@ -35,6 +36,7 @@ export async function renderShelf(view: HTMLElement) {
       const imp = estimateImpact('food', 'eaten', it.weightKg, it.valueUsd);
       await addLedger({ createdAt: Date.now(), item: it.item, category: 'food', outcome: 'eaten', ...imp });
       await removeShelf(it.id!);
+      confetti({ x: b.getBoundingClientRect().left + 30, y: b.getBoundingClientRect().top });
       toast(`+${kg(imp.weightKg)} of food rescued 🎉`);
       void renderShelf(view);
     }),
@@ -68,7 +70,7 @@ export async function renderShelf(view: HTMLElement) {
       const { data, meta } = await mealPlan(items.map((i) => ({ item: i.item, daysLeft: Math.max(0, daysLeft(i)) })));
       out.innerHTML = '';
       out.append(
-        el(`<section class="card plan">
+        el(`<section class="card plan glow-cloud">
           <div class="card-head"><span class="kicker">Your plan</span>${badge(meta)}</div>
           ${data.days
             .map(
@@ -90,9 +92,14 @@ export async function renderShelf(view: HTMLElement) {
 
 function row(i: ShelfItem) {
   const d = daysLeft(i);
-  const tone = d <= 0 ? 'bad' : d <= 1 ? 'ok' : 'good';
-  const when = d < 0 ? `${-d} d overdue` : d === 0 ? 'today' : `${d} d left`;
-  return `<li><span class="pill ${tone}">${when}</span><span class="grow">${esc(i.item)}</span>
+  const color = d <= 0 ? '#ff6b5b' : d <= 1 ? '#ffd84d' : '#b6ff5c';
+  const when = d < 0 ? `${-d} d overdue` : d === 0 ? 'eat today' : `${d} d left`;
+  const frac = Math.max(0, Math.min(1, d / Math.max(1, i.useByDays)));
+  const C = 2 * Math.PI * 16;
+  const ring = `<svg class="fresh" viewBox="0 0 40 40" aria-hidden="true"><circle class="bg" cx="20" cy="20" r="16"/>
+    <circle cx="20" cy="20" r="16" stroke="${color}" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}" transform="rotate(-90 20 20)"/>
+    <text x="20" y="24" text-anchor="middle">${Math.max(0, d)}</text></svg>`;
+  return `<li>${ring}<span class="grow">${esc(i.item)}<small style="color:${color}">${when}</small></span>
     <button class="btn small" data-used="${esc(i.id)}">Used it</button>
     <button class="btn small ghost" data-binned="${esc(i.id)}" title="It went off">Binned</button></li>`;
 }

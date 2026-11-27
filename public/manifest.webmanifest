@@ -3,7 +3,7 @@
   "short_name": "BinIt?",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f4ee",
-  "theme_color": "#1f6f4a",
+  "background_color": "#06100c",
+  "theme_color": "#06100c",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }
